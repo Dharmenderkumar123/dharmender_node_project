@@ -2,128 +2,139 @@ const { Model, Op } = require('sequelize');
 const bcrypt = require('bcryptjs');
 
 class User extends Model {
-    
     static init(sequelize, DataTypes) {
         return super.init({
             id: {
-                type: DataTypes.INTEGER.UNSIGNED,
+                type: DataTypes.BIGINT.UNSIGNED,
                 autoIncrement: true,
                 primaryKey: true
             },
-            name: {
-                type: DataTypes.STRING(100),
-                allowNull: false
+            host_id: { type: DataTypes.BIGINT.UNSIGNED, allowNull: true },
+            user_option_id: { type: DataTypes.BIGINT.UNSIGNED, allowNull: true },
+            name: { type: DataTypes.STRING(255), allowNull: false },
+            first_name: { type: DataTypes.STRING(255), allowNull: true },
+            last_name: { type: DataTypes.STRING(32), allowNull: true },
+            gender: { type: DataTypes.STRING(10), allowNull: true },
+            phone: { type: DataTypes.STRING(255), allowNull: true },
+            country_code: { type: DataTypes.STRING(255), allowNull: true },
+            user_name: { type: DataTypes.STRING(255), allowNull: true },
+            profile_image: { type: DataTypes.STRING(255), allowNull: true },
+            email: { 
+                type: DataTypes.STRING(255), 
+                allowNull: false, 
+                unique: true 
             },
-            email: {
-                type: DataTypes.STRING(100),
-                allowNull: false,
-                unique: true
+            password: { type: DataTypes.STRING(255), allowNull: false },
+            
+            profile_type: { type: DataTypes.TINYINT, defaultValue: 1 }, // 0: original, 1: fake
+            email_verified_at: { type: DataTypes.DATE, allowNull: true },
+            account_verified: { type: DataTypes.DATE, allowNull: true },
+            is_agreed: { type: DataTypes.TINYINT, defaultValue: 0 },
+            is_active: { type: DataTypes.TINYINT, field: 'account_active', defaultValue: 1 },
+                        lat: { type: DataTypes.DOUBLE, allowNull: true },
+            long: { type: DataTypes.DOUBLE, allowNull: true },
+            education: { type: DataTypes.STRING(255), allowNull: true },
+            skills: { type: DataTypes.STRING(255), allowNull: true },
+            address: { type: DataTypes.STRING(255), allowNull: true },
+            
+            device_type: { 
+                type: DataTypes.ENUM('ANDROID', 'IOS', 'WEB'), 
+                defaultValue: 'ANDROID' 
             },
-            password: {
-                type: DataTypes.STRING(255),
-                allowNull: false
-            },
-            role: {
-                type: DataTypes.ENUM('Freelancer', 'Client', 'Admin'),
-                defaultValue: 'Client'
-            }
+            device_id: { type: DataTypes.STRING(255), allowNull: true },
+             fcm_token: {
+                    type: DataTypes.STRING,
+                    field: 'fcm_id'  // maps to actual DB column
+                },
+            role_id: { type: DataTypes.INTEGER, defaultValue: 0 },
+            
+            created_at: { type: DataTypes.DATE },
+            updated_at: { type: DataTypes.DATE },
+            deleted_at: { type: DataTypes.DATE, allowNull: true }
         }, {
             sequelize,
             modelName: 'User',
             tableName: 'users',
             timestamps: true,
+            paranoid: true, 
             underscored: true
         });
     }
 
     static associate(models) {
-        User.hasMany(models.FreelancerModel, { 
-            foreignKey: 'user_id', 
-            as: 'service_list'
-        });
-        User.hasMany(models.Contact, {
-            foreignKey: 'user_id',
-            as: 'contacts'
-        });
-        User.hasMany(models.Request, {
-            foreignKey: 'from_user_id',
-            as: 'sentRequests'
-        });
-        User.hasMany(models.Request, {
-            foreignKey: 'to_user_id',
-            as: 'receivedRequests'
-        });
+       
     }
 
-    // Instance methods
     async validatePassword(password) {
         return await bcrypt.compare(password, this.password);
     }
 
-    async hashPassword(password) {
-        return await bcrypt.hash(password, 10);
-    }
-
-    toJSON() {
-        const values = { ...this.get() };
-        delete values.password;
-        return values;
-    }
-
-    // Static methods for common operations
     static async findByEmail(email) {
-        return await this.findOne({ where: { email } });
+        return await this.findOne({
+            where: { 
+                email: email 
+            }
+        });
     }
-
-    // static async createUser(userData) {
-    //     const { password, ...otherData } = userData;
-    //     const hashedPassword = await bcrypt.hash(password, 10);
-    //     return await this.create({
-    //         ...otherData,
-    //         password: hashedPassword
-    //     });
-    // }
 
     static async createUser(userData) {
-            const plainPassword = userData.password;
-            const hashedPassword = await bcrypt.hash(plainPassword, 10);
-            const newUserToSave = {
-                name: userData.name,
-                email: userData.email,
-                role: userData.role,
-                password: hashedPassword 
-            };
-            const savedUser = await this.create(newUserToSave);
-            return savedUser;
+        const hashedPassword = await bcrypt.hash(userData.password, 10);
+        return await this.create({
+            ...userData,
+            password: hashedPassword 
+        });
     }
 
-    static async getFreelancers(serviceIds = []) {
-        const whereClause = { role: 'Freelancer' };
-        const includeOptions = {
-            model: this.sequelize.models.FreelancerModel,
-            as: 'service_list',
-            required: false,
-            attributes: ['service_id'],
-            include: [{
-                model: this.sequelize.models.Service,
-                as: 'serviceDetails',
-                attributes: ['service_name']
-            }]
-        };
-
-        if (serviceIds.length > 0) {
-            includeOptions.where = { 
-                service_id: { [Op.in]: serviceIds },
-                status: 1 
-            };
-        } else {
-            includeOptions.where = { status: 1 };
-        }
-
+    static async fetchPushUsers(lastId, limit) {
         return await this.findAll({
-            where: whereClause,
-            attributes: ['id', 'name'],
-            include: [includeOptions]
+            attributes: ['id', 'fcm_id'],
+            where: {
+                id: { [Op.gt]: lastId },
+                [Op.and]: [
+                    { fcm_token: { [Op.not]: null } },
+                    { fcm_token: { [Op.ne]: '' } }
+                ]
+            },
+            order: [['id', 'ASC']],
+            limit,
+            raw: true
+        });
+    }
+
+    static async clearFcmTokens(tokens) {
+        if (!tokens || tokens.length === 0) return 0;
+
+        const [updatedCount] = await this.update(
+            { fcm_token: null },
+            {
+                where: {
+                    fcm_token: {
+                        [Op.in]: tokens
+                    }
+                }
+            }
+        );
+
+        return updatedCount;
+    }
+
+        static async searchUsersByPhone(phone) {
+        return await this.findAll({
+            where: {
+                phone: {
+                    [Op.like]: `%${phone}%`
+                }
+            },
+            attributes: ['id', 'name', 'phone', 'fcm_id'],
+            raw: true
+        });
+    }
+
+    static async findPushUserByPhone(phone) {
+        return await this.findOne({
+            where: { phone },
+            attributes: ['id', 'name', 'fcm_id'],
+            raw: true
         });
     }
 }

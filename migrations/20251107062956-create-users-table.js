@@ -44,7 +44,7 @@ module.exports = {
         type: Sequelize.STRING(50),      // active, disabled, blocked
         defaultValue: 'active'
       },
-      fcm_token: {
+      fcm_id: {
         type: Sequelize.TEXT,
         allowNull: true
       },

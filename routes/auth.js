@@ -9,6 +9,3 @@ router.post('/register', registerValidation, validateRequest, AuthController.reg
 router.post('/login', loginValidation, validateRequest, AuthController.login);
 
 module.exports = router;
-
-
-
